@@ -467,6 +467,31 @@ async def test_a_closed_window_sends_a_template_instead(
     assert draft["preview"] == "Hello Karim, the Toyota Hilux is now AED 128,000."
 
 
+async def test_each_template_is_filled_in_its_own_order(
+    db: None, su: asyncpg.Connection, lead: dict[str, Any], agent: Agent
+) -> None:
+    """`vehicle_available` starts with the car, not the name. Filled name-first
+    it read "The Karim is available for Toyota Hilux"."""
+    await su.execute(
+        """insert into message_templates
+             (tenant_id, channel_id, external_id, name, language, category, status, body)
+           values ($1,$2,'t3','vehicle_available','en','utility','approved',
+                   'The {{1}} is available for {{2}}.')""",
+        TENANT_A,
+        lead["channel"],
+    )
+    await su.execute(
+        "update conversations set wa_window_expires_at = $2 where id = $1",
+        lead["conversation"],
+        NOW - timedelta(hours=1),
+    )
+    await copilot.on_followup_check(_check(lead, "no_reply_48h"))
+
+    draft = json.loads((await _tasks(su, lead["lead"]))[0]["ai_draft"])
+    assert draft["template_name"] == "vehicle_available"
+    assert draft["preview"] == "The Toyota Hilux is available for AED 128,000."
+
+
 async def test_the_template_is_in_the_customers_language(
     db: None, su: asyncpg.Connection, lead: dict[str, Any], agent: Agent
 ) -> None:

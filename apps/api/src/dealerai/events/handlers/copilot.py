@@ -808,6 +808,14 @@ TEMPLATES_FOR: dict[str, list[str]] = {
     "no_reply_48h": ["vehicle_available"],
 }
 
+#: What fills each template's {{1}}, {{2}}…. Templates are picked by name
+#: above, so each name's blanks are known too — the bodies are in
+#: docs/sales/03-whatsapp.md § 2, and Meta must be given them as written.
+TEMPLATE_FIELDS: dict[str, tuple[str, ...]] = {
+    "price_update": ("name", "car", "price"),  # Hello {{1}}, the {{2}} price is now {{3}}.
+    "vehicle_available": ("car", "price"),  # The {{1}} is available for {{2}}.
+}
+
 #: How long a customer may say nothing before a reply is worth chasing
 #: (docs/sales/04-ai-copilot.md § 6).
 NO_REPLY_AFTER = timedelta(hours=48)
@@ -1085,17 +1093,16 @@ async def _raise_the_task(
 
 
 def _variables(template: Any, lead: Any) -> list[str]:
-    """Fill {{1}}, {{2}}… from what we know, in order.
-
-    Names, then the car, then the price — the order every utility template in
-    this account uses. A template wanting something else gets blanks, which is
+    """Fill {{1}}, {{2}}… from what we know, in the template's own order
+    (TEMPLATE_FIELDS). A blank it has no field for stays empty, which is
     visible in the card rather than wrong on the customer's phone.
     """
     currency = lead["tenant_currency"] or "AED"
-    known = [
-        (lead["full_name"] or "").split()[0] if lead["full_name"] else "",
-        f"{lead['make'] or ''} {lead['model'] or ''}".strip(),
-        grounding.money(lead["price_minor"], currency) if lead["price_minor"] else "",
-    ]
+    known = {
+        "name": (lead["full_name"] or "").split()[0] if lead["full_name"] else "",
+        "car": f"{lead['make'] or ''} {lead['model'] or ''}".strip(),
+        "price": grounding.money(lead["price_minor"], currency) if lead["price_minor"] else "",
+    }
+    fields = TEMPLATE_FIELDS.get(template["name"], ())
     wanted = variable_numbers(template["body"])
-    return [known[index - 1] if index <= len(known) else "" for index in wanted]
+    return [known[fields[index - 1]] if index <= len(fields) else "" for index in wanted]

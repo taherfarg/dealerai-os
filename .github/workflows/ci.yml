@@ -77,6 +77,12 @@ jobs:
         working-directory: apps/api
         run: uv run pytest -q
 
+      # The guards and the number reader they use, at 100% of branches: what
+      # stands between a model's words and a customer. Was only in `npm run
+      # check`, so it went red on a laptop without CI saying so.
+      - name: Guards at full coverage
+        run: npm run test:guards
+
   web:
     runs-on: ubuntu-latest
     steps:
