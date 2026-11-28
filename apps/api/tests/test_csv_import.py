@@ -11,7 +11,6 @@ from __future__ import annotations
 import asyncio
 import json
 from collections.abc import Iterator
-from decimal import Decimal
 from typing import Any
 
 import asyncpg
@@ -23,7 +22,6 @@ from dealerai import inventory
 from dealerai.ai import gateway
 from dealerai.config import get_settings
 from dealerai.core.security import mint_test_token
-from dealerai.core.text import parse_number as _number
 from dealerai.inventory import build, coerce, decode, read_rows, rows_to_vehicles
 from dealerai.main import app
 
@@ -59,45 +57,9 @@ def auth() -> dict[str, str]:
 
 
 # --------------------------------------------------------------------------
-# numbers — the part that costs money to get wrong
+# numbers — the part that costs money to get wrong. Reading a number itself is
+# tested in tests/guards/test_text.py, under the guards' coverage gate.
 # --------------------------------------------------------------------------
-
-
-@pytest.mark.parametrize(
-    ("raw", "expected"),
-    [
-        ("165000", "165000"),
-        ("165,000", "165000"),
-        ("165.000", "165000"),
-        ("AED 165,000", "165000"),
-        ("165 000", "165000"),
-        ("165,000.50", "165000.50"),
-        ("165.000,50", "165000.50"),
-        ("١٦٥٠٠٠", "165000"),
-        ("١٦٥,٠٠٠ درهم", "165000"),
-        ("12 000 km", "12000"),
-        # Four digits after a lone separator cannot be a thousands group. Read
-        # as one, an exchange rate of 3.6725 becomes 36725.
-        ("3.6725", "3.6725"),
-        ("1,234.5678", "1234.5678"),
-        ("1,250,000", "1250000"),
-    ],
-)
-def test_numbers_survive_a_spreadsheet(raw: str, expected: str) -> None:
-    assert _number(raw) == Decimal(expected)
-
-
-def test_a_dotted_thousands_group_is_not_a_decimal() -> None:
-    """The expensive one. Reading "165.000" as 165 prices a Land Cruiser at 165
-    dirhams, and nobody notices until a customer arrives to buy it."""
-    assert _number("165.000") == Decimal(165000)
-
-
-def test_a_cell_with_no_number_is_an_error_not_a_zero() -> None:
-    """A price of zero is a free car. Refusing the row is the only safe read."""
-    for junk in ("N/A", "-", "call us", ""):
-        with pytest.raises(ValueError):
-            _number(junk)
 
 
 def test_price_becomes_minor_units_under_the_row_currency() -> None:
