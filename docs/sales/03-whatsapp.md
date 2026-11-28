@@ -46,7 +46,7 @@ connector, the simulator and Meta's test number; it blocks connecting the real n
 | Week 2–3 | App review: two screen recordings (a message sent from our app arriving in WhatsApp; a template created), request **advanced access** to `whatsapp_business_messaging` and `whatsapp_business_management` | Founder records, Claude prepares the script |
 | After approval | Tech Provider enrolment; Embedded Signup configuration with WhatsApp Business app onboarding enabled | Founder |
 | After approval | Webhook subscriptions: `messages`, `smb_message_echoes`, `history`, `smb_app_state_sync`, `message_template_status_update`, `account_update`, `phone_number_quality_update`, `user_id_update` † | Claude |
-| After approval | Payment method on the WABA; three utility templates in AR/EN/FR (`vehicle_available`, `price_update`, `appointment_reminder`) | Founder |
+| After approval | Payment method on the WABA; three utility templates in AR/EN/FR (`vehicle_available`, `price_update`, `appointment_reminder`), with their blanks in the order follow-ups fill them (`TEMPLATE_FIELDS` in `events/handlers/copilot.py`): `vehicle_available` "The {{1}} is available for {{2}}." (car, price); `price_update` "Hello {{1}}, the {{2}} price is now {{3}}." (name, car, price) | Founder |
 | Pilot start | Connect Pollux's number through our own Embedded Signup; sync starts immediately | Founder, Claude on call |
 
 ### Rules for the Pollux team (printed and pinned)
