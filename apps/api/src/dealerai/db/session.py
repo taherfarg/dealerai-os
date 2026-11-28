@@ -17,6 +17,7 @@ from uuid import UUID
 import asyncpg
 
 from ..config import get_settings
+from ..scripts.migrate import shipped_migrations
 
 _pool: asyncpg.Pool | None = None
 
@@ -56,6 +57,38 @@ def _require_pool() -> asyncpg.Pool:
     if _pool is None:
         raise RuntimeError("connection pool not initialised; call init_pool() first")
     return _pool
+
+
+async def assert_schema_current() -> None:
+    """Refuse to start on a database behind the code.
+
+    Called by the API and the worker once the pool is open, outside a laptop.
+    A host deploys every merge, and nothing runs a migration first: started
+    anyway, new code meets old tables one request at a time. Refusing makes
+    the deploy fail, and the host keeps serving the version before it.
+    """
+    settings = get_settings()
+    if settings.is_local:
+        return
+    shipped = shipped_migrations(local=False)
+    if not shipped:
+        raise RuntimeError("refusing to start: this build carries no migrations to check against")
+    try:
+        async with _require_pool().acquire() as conn:
+            rows = await conn.fetch("select filename from schema_migrations")
+    except (asyncpg.InsufficientPrivilegeError, asyncpg.UndefinedTableError) as exc:
+        raise RuntimeError(
+            "refusing to start: the application cannot read schema_migrations, so "
+            "0028_private_media_and_schema_check.sql at least is not applied. "
+            "Run the migrations (docs/sales/10-staging.md § 2)."
+        ) from exc
+    missing = sorted(shipped - {row["filename"] for row in rows})
+    if missing:
+        raise RuntimeError(
+            "refusing to start: the database is missing migrations this build needs: "
+            + ", ".join(missing)
+            + ". Run the migrations (docs/sales/10-staging.md § 2)."
+        )
 
 
 #: What a caller may see: their own rows, their teams' rows, or everything.

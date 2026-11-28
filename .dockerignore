@@ -8,4 +8,5 @@
 !apps/api/pyproject.toml
 !apps/api/uv.lock
 !apps/api/src
+!supabase/migrations
 **/__pycache__

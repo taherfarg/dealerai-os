@@ -99,29 +99,29 @@ def _base_url() -> str:
     return url.rstrip("/")
 
 
+def _auth() -> dict[str, str]:
+    """The server's own key, in both headers: Supabase's gateway reads an
+    `sb_secret_…` key from `apikey` (and a legacy service-role JWT from
+    either). The bucket is private, so nothing else gets in."""
+    key = get_settings().supabase_secret_key
+    if not key:
+        raise StorageUnavailable("SUPABASE_SECRET_KEY is not set")
+    return {"apikey": key, "Authorization": f"Bearer {key}"}
+
+
 async def download(storage_path: str) -> bytes:
     """Fetch an object's bytes.
 
-    Uses the anon key with RLS-backed storage policies rather than the service
-    role — the same rule as the database. A storage path is not a capability.
+    A storage path is not a capability: every caller has read it from a row
+    under row-level security, or verified a link the API signed (media/links.py).
     """
     root = _local_root()
     if root is not None:
         return await asyncio.to_thread(_read, root, storage_path)
 
-    settings = get_settings()
-    if not settings.supabase_anon_key:
-        raise StorageUnavailable("SUPABASE_ANON_KEY is not set")
-
     url = f"{_base_url()}/storage/v1/object/{BUCKET}/{storage_path.lstrip('/')}"
     async with httpx.AsyncClient(timeout=30) as client:
-        response = await client.get(
-            url,
-            headers={
-                "apikey": settings.supabase_anon_key,
-                "Authorization": f"Bearer {settings.supabase_anon_key}",
-            },
-        )
+        response = await client.get(url, headers=_auth())
     if response.status_code == 404:
         raise ObjectNotFound(storage_path)
     response.raise_for_status()
@@ -141,20 +141,12 @@ def object_path(tenant_id: UUID, kind: str, extension: str, *, when: datetime | 
 
 
 async def upload(storage_path: str, data: bytes, *, content_type: str) -> str:
-    """Store an object and return its path.
-
-    Anon key with RLS-backed storage policies, never the service role — the same
-    rule as the database, and for the same reason: a storage path is not a
-    capability.
-    """
+    """Store an object and return its path, which every caller builds with
+    `object_path` from the tenant it is acting for."""
     root = _local_root()
     if root is not None:
         await asyncio.to_thread(_write, root, storage_path, data)
         return storage_path
-
-    settings = get_settings()
-    if not settings.supabase_anon_key:
-        raise StorageUnavailable("SUPABASE_ANON_KEY is not set")
 
     url = f"{_base_url()}/storage/v1/object/{BUCKET}/{storage_path.lstrip('/')}"
     async with httpx.AsyncClient(timeout=60) as client:
@@ -162,8 +154,7 @@ async def upload(storage_path: str, data: bytes, *, content_type: str) -> str:
             url,
             content=data,
             headers={
-                "apikey": settings.supabase_anon_key,
-                "Authorization": f"Bearer {settings.supabase_anon_key}",
+                **_auth(),
                 "Content-Type": content_type,
                 # Renders are never overwritten, so a collision is a bug worth
                 # hearing about rather than something to paper over.
@@ -182,12 +173,7 @@ def _unlink_all(root: Path, storage_paths: list[str]) -> None:
 
 async def remove(storage_paths: list[str]) -> None:
     """Delete objects. One that is already gone is not an error: an erasure is
-    retried, and the second attempt must not fail on what the first finished.
-
-    Anon key with RLS-backed storage policies, like upload and download — the
-    bucket's policy has to allow delete for the app, which is a staging
-    checklist item (S7), not something to work around with the service role.
-    """
+    retried, and the second attempt must not fail on what the first finished."""
     if not storage_paths:
         return
     root = _local_root()
@@ -195,18 +181,12 @@ async def remove(storage_paths: list[str]) -> None:
         await asyncio.to_thread(_unlink_all, root, storage_paths)
         return
 
-    settings = get_settings()
-    if not settings.supabase_anon_key:
-        raise StorageUnavailable("SUPABASE_ANON_KEY is not set")
     async with httpx.AsyncClient(timeout=60) as client:
         response = await client.request(
             "DELETE",
             f"{_base_url()}/storage/v1/object/{BUCKET}",
             json={"prefixes": [path.lstrip("/") for path in storage_paths]},
-            headers={
-                "apikey": settings.supabase_anon_key,
-                "Authorization": f"Bearer {settings.supabase_anon_key}",
-            },
+            headers=_auth(),
         )
     if response.status_code >= 400:
         raise StorageUnavailable(f"delete failed ({response.status_code}): {response.text[:300]}")

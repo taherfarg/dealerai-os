@@ -55,6 +55,13 @@ def migrations_dir() -> Path:
     return repo_root() / "supabase" / "migrations"
 
 
+def shipped_migrations(*, local: bool) -> set[str]:
+    """The migrations this copy of the code was built with, as the runner
+    would apply them in that environment."""
+    names = {path.name for path in migrations_dir().glob("*.sql")}
+    return names if local else names - LOCAL_ONLY
+
+
 def load_env_file(path: Path) -> None:
     """Load an alternate dotenv before settings are read.
 
