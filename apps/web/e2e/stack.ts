@@ -23,7 +23,7 @@ export const API_ENV = {
   // Blank on purpose: no run buys anything, and no draft appears that the seed did not write.
   GOOGLE_API_KEY: "",
   SUPABASE_URL: "",
-  SUPABASE_ANON_KEY: "",
+  SUPABASE_SECRET_KEY: "",
   // The Supabase CLI's well-known local secret, as in .env.example and ci.yml.
   SUPABASE_JWT_SECRET: "super-secret-jwt-token-with-at-least-32-characters-long",
   WEB_ORIGINS: WEB_URL,

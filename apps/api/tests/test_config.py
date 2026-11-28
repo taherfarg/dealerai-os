@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import json
 import re
 from pathlib import Path
 
@@ -59,6 +61,16 @@ def test_http_clients_do_not_write_addresses_into_the_log() -> None:
         root.setLevel(before)
 
 
+def _legacy_key(role: str) -> str:
+    """A legacy Supabase key's shape: a JWT whose payload names its role."""
+    payload = base64.urlsafe_b64encode(json.dumps({"role": role}).encode()).rstrip(b"=")
+    return f"eyJhbGciOiJIUzI1NiJ9.{payload.decode()}.signature"
+
+
+def test_a_legacy_service_key_is_accepted() -> None:
+    assert staging(supabase_secret_key=_legacy_key("service_role")).deploy_problems() == []
+
+
 def staging(**changes: object) -> Settings:
     """A configuration fit to serve, with one thing changed."""
     fit: dict[str, object] = {
@@ -68,6 +80,7 @@ def staging(**changes: object) -> Settings:
         "supabase_jwt_secret": "a-secret-of-this-deployment-and-no-other",
         "web_origins": "https://staging.dealerai.example",
         "storage_dir": None,
+        "supabase_secret_key": "sb_secret_" + "not-a-real-key",
         "vapid_private_key": None,
         "vapid_subject": "mailto:push@dealerai.local",
     }
@@ -117,6 +130,12 @@ def test_a_deployment_fit_to_serve_has_no_problems() -> None:
             "DATABASE_URL",
         ),
         ({"vapid_private_key": "a-key"}, "VAPID_SUBJECT"),
+        ({"supabase_secret_key": None}, "SUPABASE_SECRET_KEY"),
+        (
+            {"supabase_secret_key": "sb_publishable_" + "not-a-real-key"},
+            "SUPABASE_SECRET_KEY",
+        ),
+        ({"supabase_secret_key": _legacy_key("anon")}, "SUPABASE_SECRET_KEY"),
     ],
     ids=[
         "no project",
@@ -132,6 +151,9 @@ def test_a_deployment_fit_to_serve_has_no_problems() -> None:
         "the database's owner, as a project's Connect panel gives it — which works",
         "the database's owner, directly",
         "a push key with nobody to write to",
+        "no key for the private bucket",
+        "the publishable key where the secret one goes",
+        "a legacy anon key where the service key goes",
     ],
 )
 def test_each_way_of_being_unfit_is_named_by_its_variable(
@@ -161,3 +183,42 @@ async def test_nor_will_the_worker_start_from_one(monkeypatch: pytest.MonkeyPatc
     monkeypatch.setattr(worker, "get_settings", lambda: staging(storage_dir=".storage"))
     with pytest.raises(RuntimeError, match="STORAGE_DIR"):
         await worker.main()
+
+
+# ---------------------------------------------------------------------------
+# The schema it runs on — db/session.py assert_schema_current
+# ---------------------------------------------------------------------------
+
+
+async def test_a_database_with_every_migration_lets_it_start(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Asked as dealerai_app, which 0028 lets read the ledger."""
+    from dealerai.db import session
+
+    monkeypatch.setattr(session, "get_settings", staging)
+    await session.assert_schema_current()
+
+
+async def test_a_database_behind_the_code_is_refused_by_name(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from dealerai.db import session
+
+    shipped = session.shipped_migrations(local=False) | {"9999_not_yet_applied.sql"}
+    monkeypatch.setattr(session, "get_settings", staging)
+    monkeypatch.setattr(session, "shipped_migrations", lambda *, local: shipped)
+    with pytest.raises(RuntimeError, match="9999_not_yet_applied.sql"):
+        await session.assert_schema_current()
+
+
+async def test_a_build_with_no_migrations_in_it_is_refused(
+    db: None, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """An image that lost its copy of supabase/migrations would pass every check."""
+    from dealerai.db import session
+
+    monkeypatch.setattr(session, "get_settings", staging)
+    monkeypatch.setattr(session, "shipped_migrations", lambda *, local: set())
+    with pytest.raises(RuntimeError, match="carries no migrations"):
+        await session.assert_schema_current()

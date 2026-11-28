@@ -28,6 +28,9 @@ RUN uv sync --frozen --no-dev
 
 # config.repo_root() walks up from the code to the first package.json.
 COPY package.json /app/package.json
+# Read, never run, here: the API and the worker refuse to start while one of
+# these is not applied to the database (db/session.py).
+COPY supabase/migrations /app/supabase/migrations
 
 # Nothing here is written at run time, so nothing needs to be owned.
 USER nobody

@@ -14,7 +14,8 @@
 #
 # No secret is in this file, and no address that is not known yet. Everything
 # else the processes need — DATABASE_URL, SUPABASE_URL, SUPABASE_JWT_SECRET,
-# WEB_ORIGINS, GOOGLE_API_KEY, VAPID_PRIVATE_KEY, VAPID_SUBJECT — is set with
+# SUPABASE_SECRET_KEY, WEB_ORIGINS, GOOGLE_API_KEY, VAPID_PRIVATE_KEY,
+# VAPID_SUBJECT — is set with
 # `fly secrets import`, which reads it from the keyboard or a pipe. A process
 # that is missing one says which, in its first lines, and does not start.
 

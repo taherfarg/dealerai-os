@@ -81,6 +81,7 @@ def test_the_router_is_not_registered_outside_local(monkeypatch: pytest.MonkeyPa
     monkeypatch.setattr(settings, "supabase_jwt_secret", "a-secret-of-this-deployment-and-no-other")
     monkeypatch.setattr(settings, "web_origins", "https://staging.dealerai.example")
     monkeypatch.setattr(settings, "storage_dir", None)
+    monkeypatch.setattr(settings, "supabase_secret_key", "sb_secret_" + "not-a-real-key")
     monkeypatch.setattr(settings, "vapid_private_key", None)
 
     elsewhere = main.create_app()

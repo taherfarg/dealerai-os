@@ -6,6 +6,9 @@ KeyError. `.env.example` is kept in sync by tests/test_config.py.
 
 from __future__ import annotations
 
+import base64
+import binascii
+import json
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -18,6 +21,23 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 #: so it must never sign anything anywhere real.
 LOCAL_JWT_SECRET = "super-secret-jwt-token-with-at-least-32-characters-long"
 LOCAL_WEB_ORIGINS = "http://localhost:3000"
+
+
+def _jwt_role(key: str) -> str | None:
+    """The `role` a legacy Supabase key (a JWT) claims, read, not verified.
+
+    Only to tell an anon key pasted where the service key belongs; a key that
+    is not a JWT has no role here.
+    """
+    parts = key.split(".")
+    if len(parts) != 3:
+        return None
+    try:
+        claims = json.loads(base64.urlsafe_b64decode(parts[1] + "=" * (-len(parts[1]) % 4)))
+    except (binascii.Error, ValueError):
+        return None
+    role = claims.get("role") if isinstance(claims, dict) else None
+    return role if isinstance(role, str) else None
 
 
 def repo_root() -> Path:
@@ -64,10 +84,13 @@ class Settings(BaseSettings):
     #: Project URL, e.g. https://<ref>.supabase.co. Needed for Storage in T2.2.
     supabase_url: str | None = None
 
-    #: Publishable/anon key. Safe to expose — RLS is what protects the data.
-    #: The service_role key is deliberately NOT a setting: it bypasses RLS and
-    #: must never be reachable from a request path. See docs/03 § 2.
-    supabase_anon_key: str | None = None
+    #: The project's secret key (`sb_secret_…`), for Storage and nothing else:
+    #: media/storage.py is its only reader, and the database is still reached as
+    #: dealerai_app. The bucket is private, so this key is what keeps a
+    #: customer's voice note from anybody holding the public one. Storage does
+    #: not decide who may read an object — the API does, by reading the path
+    #: under row-level security and handing the browser a signed link.
+    supabase_secret_key: str | None = None
 
     #: On a laptop this signs sessions (routes/dev.py). Everywhere, it signs
     #: invitation links and media links — so outside a laptop it is this
@@ -147,6 +170,17 @@ class Settings(BaseSettings):
             )
         if self.storage_dir:
             problems.append("STORAGE_DIR is for a laptop: leave it unset")
+        storage_key = self.supabase_secret_key or ""
+        if not storage_key:
+            problems.append(
+                "SUPABASE_SECRET_KEY is not set: every voice note, photo and document "
+                "is stored in the project's private bucket, which only that key reaches"
+            )
+        elif storage_key.startswith("sb_publishable_") or _jwt_role(storage_key) == "anon":
+            problems.append(
+                "SUPABASE_SECRET_KEY holds the project's public key: the secret one is "
+                "under Settings → API Keys → Secret keys"
+            )
         if not self.database_url.startswith(("postgresql://", "postgres://")):
             problems.append(
                 "DATABASE_URL is not a postgresql:// address: it is the session pooler's, "

@@ -62,6 +62,7 @@ log = structlog.get_logger()
 async def lifespan(app: FastAPI) -> AsyncIterator[None]:
     settings = get_settings()
     await session.init_pool()
+    await session.assert_schema_current()
     # One LISTEN connection for this process, feeding every SSE stream on it.
     stop = asyncio.Event()
     listener = asyncio.create_task(listen(stop))

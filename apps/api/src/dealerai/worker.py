@@ -62,6 +62,7 @@ async def main() -> None:
     settings = get_settings()
     assert_deployable(settings)
     await session.init_pool()
+    await session.assert_schema_current()
 
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()
