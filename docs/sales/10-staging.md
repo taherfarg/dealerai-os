@@ -18,6 +18,14 @@ and the phones (§7) — nobody has signed in yet. The code's half was built and
 laptop in S7 Part D ([review](plans/s7-pilot-readiness.md)); the first run of this whole page is
 that part's second exit.
 
+**Where it stands (2026-11-28):** staging is down. Its project's address no longer resolves and
+the pooler no longer knows it — most likely paused by Supabase after a week with no activity,
+which §4 warned of: Render put the API and its worker to sleep, so nothing asked the database for
+anything. A paused Free project can be resumed from its dashboard for 90 days. Then, in this
+order: §2's migrate command, which takes it from 0015 to 0028; a secret key in Render's
+`SUPABASE_SECRET_KEY`; and the Blueprint linked to `main` instead of `sales/phase-1`, so that
+staging runs what has been merged since October.
+
 **The order on the day** is not quite the order of the sections. Render's form (§4) makes the
 API and the web app (§5) together, and §2.4 is run while that form is open, because what it
 makes is pasted there. Authentication (§3) comes after them, because it has to be told the web
@@ -166,6 +174,7 @@ file in the repository:
 | `SUPABASE_URL` | The project's address | §2.1 |
 | `SUPABASE_JWT_SECRET` | Signs invitation links and the links to customers' media. Not Supabase's: this deployment's own | 32 characters or more, made for the purpose (`openssl rand -hex 32`). Secret |
 | `WEB_ORIGINS` | Who may call the API from a browser | The web app's address, `https://<web>` |
+| `SUPABASE_SECRET_KEY` | Reaches the project's private `media` bucket, and nothing else: the database is still reached as `dealerai_app` | The project's *Settings → API Keys → Secret keys*, a key made for this deployment (`sb_secret_…`). Secret. The API refuses to start without it, or with the publishable key in its place |
 | `GOOGLE_API_KEY` | The model, for drafts, summaries and the brief | A Gemini key. Secret. Without it the app runs and writes no drafts |
 | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | Push to phones | A key made for staging (below) — never a laptop's own. The subject is a real `mailto:` address: a push service writes to it. Secret |
 | `LOG_LEVEL` | `info` | — |
@@ -179,13 +188,17 @@ setting a secret, so that it is never on a screen:
 cd apps/api && uv run python -c "from cryptography.hazmat.primitives.asymmetric import ec; from dealerai.notifications.push import b64; print(b64(ec.generate_private_key(ec.SECP256R1()).private_numbers().private_value.to_bytes(32, 'big')))" | <the host's command that reads a secret from a pipe>
 ```
 
-Not yet: `CREDENTIALS_KEYS` and the `WHATSAPP_*` settings (S5), and `SUPABASE_ANON_KEY` (media,
-below). Never: `STORAGE_DIR`, `MIGRATION_DATABASE_URL`.
+Not yet: `CREDENTIALS_KEYS` and the `WHATSAPP_*` settings (S5). Never: `STORAGE_DIR`,
+`MIGRATION_DATABASE_URL`, `SUPABASE_ANON_KEY` (the API no longer reads it; the web app's
+`NEXT_PUBLIC_SUPABASE_ANON_KEY` is another thing, §5).
 
 **A wrong setting is named when the process starts, and it does not start**: a missing project
 address, a secret that is short or is the one from Supabase's documentation, `WEB_ORIGINS` still
 naming localhost, the transaction pooler (`:6543`) where the session pooler belongs, an address
-that signs in as `postgres`. Read the first lines of the log.
+that signs in as `postgres`, no Storage key or the public one in its place. **Nor does it start on
+a database that is missing a migration it was built with** — it names them. A host deploys every
+merge to `main` and runs no migration, so a merge that adds one is followed by §2's command; until
+then the host keeps the version before it running. Read the first lines of the log.
 
 ### On Render, free
 
@@ -198,13 +211,15 @@ container had been run here exactly as Render runs it, `python -m dealerai.both`
 137 MB in all.
 
 1. A Render account — signing in with GitHub is enough, and no card is asked for.
-2. **New → Blueprint**, this repository, and the branch `sales/phase-1` — the form offers
-   `main`, where there is no `render.yaml`, and says so. Render then shows the two services and
-   asks for the values the file leaves out:
+2. **New → Blueprint**, this repository, and the branch `main` (until 2026-11-28 it was
+   `sales/phase-1`, and the Blueprint made on 2026-10-06 is still linked to it: change it in the
+   Blueprint's settings). Render then shows the two services and asks for the values the file
+   leaves out:
 
    | Asked for | What to give |
    |---|---|
    | `DATABASE_URL` | Run §2.4's command with `--clipboard`, and paste. Secret. Not the address in `.env.staging`: that one is the owner's |
+   | `SUPABASE_SECRET_KEY` | A secret key made for staging on the project's *API Keys* page, copied straight into the form. Secret |
    | `NEXT_PUBLIC_SUPABASE_ANON_KEY` | The project's publishable key, copied from its *API Keys* page. Public by design |
    | `GOOGLE_API_KEY` | A Gemini key, or blank |
    | `VAPID_PRIVATE_KEY`, `VAPID_SUBJECT` | A push key and a `mailto:` address, or both blank |
@@ -364,5 +379,24 @@ anything that did not.
 | What | Why | When |
 |---|---|---|
 | **Customers** | There is no WhatsApp number on it, and the seed refuses to run anywhere but a laptop — as it should: its first statement deletes a workspace | S5, with Meta's test number |
-| **Voice notes, photos, documents** | The server reaches Storage with the project's public key, and nothing can tell it apart from anybody else holding that key. Customer media cannot be private that way. It needs a decision — Storage's own keys for a server, or a way of signing uploads — and then a task | Before staging receives its first voice note: S5's first task |
+| ~~**Voice notes, photos, documents**~~ | **Decided and built 2026-11-28:** the server reaches Storage with the project's secret key (`SUPABASE_SECRET_KEY`), and migration 0028 makes the `media` bucket private on every project. Who may see an object is the API's to decide, as it already was: a path read under row-level security, or a link it signed. Left for the staging day: check the project's *Storage → Policies* lists nothing for `media` | — |
 | **A link an email scanner has already opened** | Some mail systems open every link in a message to check it. The link is used up, and its reader is told it has expired. The cure is a page with a button between the email and the session. Not built | If it happens to somebody |
+
+## 9. From staging to the pilot
+
+What the code needs for customers is in it (2026-11-28): every setting a deployment needs is
+checked as it starts, media is private, a deploy cannot start ahead of its database, the web app
+sends the usual security headers, and production dependencies audit clean. What is left is
+accounts, money and Meta, in this order — each is the owner's, and each changes something only
+the owner can pay for or sign:
+
+| # | Step | Who | Why it is not optional |
+|---|---|---|---|
+| 1 | **Staging back up**: resume its project (§ "Where it stands"), migrate it, give Render the secret key, link the Blueprint to `main`, `npm run smoke` (§6) | Owner, then Claude runs the migration | Nothing below is tried anywhere first otherwise |
+| 2 | **Authentication** (§3) and **the first sign-in with two phones** (§7) | Owner | No real person has ever signed in. Every test signs in another way |
+| 3 | **An email sender** — an account with Resend, Postmark or Amazon SES, and a domain it may send from — set as the project's SMTP | Owner | Supabase's own sender reaches only the project's team, a few emails an hour: nobody else could sign up or reset a password |
+| 4 | **Google sign-in**: an OAuth client in Google Cloud, given to the project | Owner | Optional; the sign-in page offers it |
+| 5 | **The pilot's project**: Mumbai (`ap-south-1`), on a paid plan — backups, no pausing — then §2 against it | Owner pays and makes it; Claude migrates | §1: customers' data is to live in Mumbai, and a Free project pauses and keeps no backups |
+| 6 | **The pilot's hosts**: the API and the worker on Fly.io in `bom` ([`fly.toml`](../../fly.toml), §4, about 4.40 US dollars a month), the web app on Vercel's paid plan or on Fly beside them | Owner (a card) | A webhook has to be answered at once; Render's free plan sleeps |
+| 7 | **Meta**: business verification, Tech Provider, app review — then S5 connects Pollux's number by coexistence | Owner, Claude prepares | The pilot's customers write on WhatsApp. Without this the inbox is empty ([03](03-whatsapp.md) §2) |
+| 8 | **Marketing's images in a deployment**, if wanted: Chromium in the image (`apps/api/Dockerfile` says where) and a machine with the memory for it | Owner decides, Claude builds | The compositor renders with a browser the image does not have. Sales never needs it |

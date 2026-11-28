@@ -3,12 +3,12 @@
 # beside staging's database.
 #
 # Written on 2026-10-05, when the owner asked for a host without a monthly
-# charge and chose this one, and not yet deployed: the field names were read from Render's
-# Blueprint reference that day, and the first deploy is what proves them. The
-# container itself was run as Render will run it — `python -m dealerai.both`,
-# PORT=10000 — and is known to work. The web app was added on 2026-10-06, and
-# its two commands were run the same way: from a clean copy of the repository,
-# in a container the size of a free instance.
+# charge and chose this one; deployed by the owner on 2026-10-06 from
+# `sales/phase-1`. Since 2026-11-28 both services deploy `main`, which is where
+# every slice since has been merged — the Blueprint itself must be linked to
+# `main` too, in Render's dashboard. A deploy whose database is missing a
+# migration refuses to start, and Render keeps the version before it running:
+# run the migrations first (10-staging.md § 2).
 #
 # What free means here: a service is put to sleep after 15 minutes with no
 # request and takes about a minute to wake; it has a tenth of a CPU and 512 MB;
@@ -29,7 +29,7 @@ services:
     runtime: docker
     plan: free
     region: singapore
-    branch: sales/phase-1
+    branch: main
     dockerfilePath: ./apps/api/Dockerfile
     dockerContext: .
     # The image's own command serves the API alone. This one keeps the worker
@@ -64,6 +64,10 @@ services:
       # The session pooler's address, as dealerai_app — never as postgres.
       - key: DATABASE_URL
         sync: false
+      # The project's secret key, for its private media bucket only. The API
+      # refuses to start without it, or with the publishable key in its place.
+      - key: SUPABASE_SECRET_KEY
+        sync: false
       # The model. Left empty, the app runs and writes no drafts.
       - key: GOOGLE_API_KEY
         sync: false
@@ -81,7 +85,7 @@ services:
     runtime: node
     plan: free
     region: singapore
-    branch: sales/phase-1
+    branch: main
     # Run from the repository's root, where an npm workspace's packages are
     # installed. The build needs TypeScript and Tailwind, which are development
     # packages, and a host that sets NODE_ENV=production leaves those out
